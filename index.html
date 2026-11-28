@@ -1,0 +1,316 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WINN Floor Care</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef3f6;color:#123c59;font:16px Arial}
+header{background:#123c59;color:white;text-align:center;padding:22px}
+main{max-width:800px;margin:auto;padding:15px}
+section{background:white;padding:16px;border-radius:14px}
+button,input,select,textarea{font:inherit;padding:12px;border-radius:8px;margin:5px 0;border:1px solid #bbcbd5}
+button{background:#123c59;color:white;border:0}
+input:not([type=checkbox]),select,textarea{width:100%}
+label{display:block;margin-top:10px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{min-height:125px}
+.tile span{display:block;font-size:32px;margin-bottom:12px}
+.full{width:100%}
+.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.day{min-height:65px;background:#edf2f6;padding:4px;font-size:12px}
+.job{background:#d3e5ff;color:#123c59;width:100%;font-size:11px;padding:4px}
+.done{background:#b5e7c8}
+.line{padding:10px 0;border-bottom:1px solid #ddd}
+table{border-collapse:collapse;width:100%;color:black;font-size:12px}
+td,th{border:1px solid black;padding:5px}
+.scroll{overflow:auto}
+@media print{
+@page{size:letter landscape;margin:.35in}
+header,button{display:none!important}
+main{padding:0;max-width:none}
+.scroll{overflow:visible}
+table{font-size:10pt}
+}
+</style>
+</head>
+<body>
+<header>
+<h2>WINN Floor Care</h2>
+<div id="heading"></div>
+<button id="home" onclick="go('home')">Home</button>
+</header>
+<main id="main"></main>
+<script>
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,'0');
+const now=new Date();
+const works=['Top scrub and recoat','Scrub','Strip and wax','Carpet cleaning'];
+const days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let state=JSON.parse(localStorage.getItem('floorPro')||'{}');
+state.rooms=state.rooms||[];
+state.months=state.months||{};
+let month=state.month||now.getFullYear()+'-'+pad(now.getMonth()+1);
+let screen='home';
+function defaults(){
+return {tasks:[],employee:state.employee||'',capacity:2,days:['2','3','4'],excluded:'',notes:''};
+}
+if(!state.months[month]&&Array.isArray(state.tasks)){
+state.months[month]={...defaults(),tasks:state.tasks,employee:state.employee||''};
+}
+function data(){
+return state.months[month]||(state.months[month]=defaults());
+}
+function save(){
+state.month=month;
+Object.assign(state,data());
+localStorage.setItem('floorPro',JSON.stringify(state));
+}
+function uid(){
+return Date.now().toString(36)+Math.random().toString(36).slice(2);
+}
+function go(s){
+screen=s;
+render();
+window.scrollTo(0,0);
+}
+function changeMonth(v){
+if(v){month=v;save();render();}
+}
+function monthName(){
+return new Date(month+'-01T12:00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'});
+}
+function options(a,v){
+return a.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
+}
+function roomOptions(){
+return '<option value="">Choose a saved room</option>'+[...state.rooms].sort((a,b)=>a.r.localeCompare(b.r,undefined,{numeric:true})).map(r=>`<option value="${esc(r.id)}">${esc(r.b+' / '+r.r+' | '+r.t)}</option>`).join('');
+}
+function render(){
+let d=data();
+d.days=d.days||['2','3','4'];
+d.tasks=d.tasks||[];
+$('heading').textContent=monthName();
+$('home').style.display=screen==='home'?'none':'inline-block';
+let h='';
+if(screen==='home'){
+h=`<section>
+<input type="month" value="${month}" onchange="changeMonth(this.value)">
+<div class="tiles">
+<button class="tile" onclick="go('manual')"><span>＋</span>Schedule Room</button>
+<button class="tile" onclick="go('calendar')"><span>▦</span>Calendar</button>
+<button class="tile" onclick="go('rooms')"><span>▤</span>Saved Rooms</button>
+<button class="tile" onclick="go('paper')"><span>▧</span>Print Schedule</button>
+</div>
+<button class="full" style="background:white;color:#123c59" onclick="go('settings')">⚙ Settings</button>
+</section>`;
+}
+if(screen==='manual'){
+h=`<section>
+<h2>Schedule Room</h2>
+<label>Saved Room<select id="pick" onchange="fill()">${roomOptions()}</select></label>
+<label>Room Type<input id="type" readonly></label>
+<label>Work<select id="work">${options(works)}</select></label>
+<label>Date<input id="date" type="date" value="${month}-01"></label>
+<label>Start Time<input id="start" type="time" value="18:00"></label>
+<label>End Time<input id="end" type="time" value="20:30"></label>
+<button class="full" onclick="schedule()">Save Assignment</button>
+<p id="status"></p>
+</section>`;
+}
+if(screen==='calendar'){
+let [y,m]=month.split('-').map(Number);
+h=`<section>
+<input type="month" value="${month}" onchange="changeMonth(this.value)">
+<div class="calendar">
+${days.map(n=>`<b style="font-size:12px">${n}</b>`).join('')}
+${'<div></div>'.repeat(new Date(y,m-1,1).getDay())}`;
+for(let i=1;i<=new Date(y,m,0).getDate();i++){
+let dt=month+'-'+pad(i);
+h+=`<div class="day">${i}${d.tasks.map((r,j)=>r.d===dt?`<button class="job ${r.done?'done':''}" onclick="editJob(${j})">${esc(r.r)}</button>`:'').join('')}</div>`;
+}
+h+='</div><p>Tap a room to edit. Green means complete.</p>';
+h+=d.tasks.map((r,i)=>!r.d?`<button onclick="editJob(${i})">${esc(r.r)} Unscheduled</button>`:'').join('');
+h+='<button class="full" onclick="go(\'manual\')">＋ Schedule Room</button></section>';
+}
+if(screen==='rooms'){
+h=`<section>
+<h2>Saved Rooms (${state.rooms.length})</h2>
+<button class="full" onclick="editRoom(-1)">＋ Add Room</button>
+<input id="search" placeholder="Search rooms" oninput="roomList()">
+<div id="list"></div>
+</section>`;
+}
+if(screen==='settings'){
+h=`<section>
+<h2>Settings</h2>
+<button class="full" onclick="go('auto')">Automatic Scheduling</button>
+<label>Employee<input id="employee" value="${esc(d.employee)}"></label>
+<label>Rooms Per Day<input id="capacity" type="number" min="1" max="2" value="${d.capacity||2}"></label>
+<h3>Workdays</h3>
+${days.map((n,i)=>`<label><input type="checkbox" class="weekday" value="${i}" ${d.days.map(String).includes(String(i))?'checked':''}> ${n}</label>`).join('')}
+<label>Holidays and Excluded Dates<textarea id="excluded" placeholder="2026-12-25">${esc(d.excluded)}</textarea></label>
+<button class="full" onclick="settings()">Save Settings</button>
+<button class="full" onclick="go('import')">Import Rooms</button>
+<button class="full" onclick="backup()">Export Backup</button>
+<label>Restore Backup<input type="file" accept=".json" onchange="restore(this)"></label>
+</section>`;
+}
+if(screen==='import'){
+h=`<section><h2>Import Rooms</h2>
+<textarea id="bulk" rows="10" placeholder="302,Room number,Room type"></textarea>
+<button class="full" onclick="bulk()">Import Rooms</button></section>`;
+}
+if(screen==='auto'){
+h=`<section><h2>Automatic Scheduling</h2>
+<button onclick="document.querySelectorAll('.choose').forEach(e=>e.checked=true)">Select All</button>
+<button onclick="document.querySelectorAll('.choose').forEach(e=>e.checked=false)">Clear</button>
+${state.rooms.map((r,i)=>`<label><input type="checkbox" class="choose" value="${i}"> ${esc(r.r+' | '+r.t)}</label>`).join('')}
+<button class="full" onclick="generate()">Generate Schedule</button>
+</section>`;
+}
+if(screen==='paper'){
+let rows=[...d.tasks].sort((a,b)=>(a.d||'9999').localeCompare(b.d||'9999')||String(a.time).localeCompare(String(b.time)));
+h=`<section>
+<h3 style="text-align:center">WINN Projected Floor Care ${monthName()}</h3>
+<p>Employee: ${esc(d.employee)}</p>
+<div class="scroll"><table>
+<thead><tr><th>Bldg.</th><th>Room Number</th><th>Room Type</th><th>Work To Be Done</th><th>Projected Date</th><th>Time</th></tr></thead>
+<tbody>${rows.map(r=>'<tr>'+[r.b,r.r,r.t,r.w,r.d,r.time].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')}
+${('<tr>'+'<td>&nbsp;</td>'.repeat(6)+'</tr>').repeat(Math.max(0,25-rows.length))}
+</tbody></table></div>
+<p>Comments: ${esc(d.notes)}</p>
+<button onclick="let n=prompt('Comments',data().notes||'');if(n!==null){data().notes=n;save();render()}">Edit Comments</button>
+<button class="full" onclick="window.print()">Print / Save PDF</button>
+</section>`;
+}
+$('main').innerHTML=h;
+if(screen==='rooms')roomList();
+}
+function fill(){
+let r=state.rooms.find(x=>String(x.id)===$('pick').value);
+$('type').value=r?.t||'';
+if(r){
+if(!works.includes(r.w)&&r.w)$('work').add(new Option(r.w));
+$('work').value=r.w||works[0];
+}
+}
+function schedule(){
+let r=state.rooms.find(x=>String(x.id)===$('pick').value);
+let dt=$('date').value;
+let a=$('start').value,b=$('end').value;
+if(!r||!dt||!a||!b)return alert('Choose room, date and times');
+month=dt.slice(0,7);
+let time=a+' to '+b;
+if(data().tasks.some(x=>x.id===r.id&&x.d===dt&&x.time===time))return alert('Already scheduled');
+data().tasks.push({...r,d:dt,time,w:$('work').value,done:false});
+save();
+$('heading').textContent=monthName();
+$('status').textContent=r.r+' saved successfully';
+}
+function roomList(){
+let q=$('search').value.toLowerCase();
+$('list').innerHTML=state.rooms.map((r,i)=>[r.b,r.r,r.t].join(' ').toLowerCase().includes(q)?`<div class="line">${esc(r.b+' / '+r.r+' | '+r.t)}<br><button onclick="editRoom(${i})">Edit</button> <button onclick="removeRoom(${i})">Delete</button></div>`:'').join('');
+}
+function editRoom(i){
+let r=state.rooms[i]||{b:'302',r:'',t:'Exam room',w:works[0]};
+$('main').innerHTML=`<section>
+<h2>${i<0?'Add':'Edit'} Room</h2>
+<label>Building<input id="rb" value="${esc(r.b)}"></label>
+<label>Room Number<input id="rr" value="${esc(r.r)}"></label>
+<label>Room Type<input id="rt" value="${esc(r.t)}"></label>
+<label>Work<select id="rw">${options(works,r.w)}</select></label>
+<button class="full" onclick="saveRoom(${i})">Save Room</button>
+</section>`;
+}
+function saveRoom(i){
+let r={id:state.rooms[i]?.id||uid(),b:$('rb').value.trim(),r:$('rr').value.trim(),t:$('rt').value.trim(),w:$('rw').value};
+if(!r.r)return alert('Enter room number');
+if(state.rooms.some((x,j)=>j!==i&&x.b===r.b&&x.r===r.r))return alert('Room already exists');
+if(i<0)state.rooms.push(r);else state.rooms[i]=r;
+save();go('rooms');
+}
+function removeRoom(i){
+if(confirm('Delete saved room? Existing assignments remain.')){
+state.rooms.splice(i,1);save();render();
+}
+}
+function bulk(){
+$('bulk').value.split(/\n/).forEach(l=>{
+let [b,r,t,w]=l.split(',').map(x=>x.trim());
+if(r&&!state.rooms.some(x=>x.b===b&&x.r===r)){
+state.rooms.push({id:uid(),b,r,t:t||'Exam room',w:w||(String(t).toLowerCase()==='restroom'?'Scrub':works[0])});
+}
+});
+save();go('rooms');
+}
+function editJob(i){
+let r=data().tasks[i];
+$('main').innerHTML=`<section>
+<h2>${esc(r.r)}</h2>
+<label>Date<input id="jd" type="date" value="${esc(r.d)}"></label>
+<label>Time<input id="jt" value="${esc(r.time)}"></label>
+<label>Work<input id="jw" value="${esc(r.w)}"></label>
+<label><input id="jc" type="checkbox" ${r.done?'checked':''}> Completed</label>
+<button class="full" onclick="updateJob(${i})">Save Assignment</button>
+<button onclick="if(confirm('Delete assignment?')){data().tasks.splice(${i},1);save();go('calendar')}">Delete Assignment</button>
+</section>`;
+}
+function updateJob(i){
+let r=data().tasks[i],dt=$('jd').value;
+if(!dt)return alert('Choose date');
+Object.assign(r,{d:dt,time:$('jt').value,w:$('jw').value,done:$('jc').checked});
+if(dt.slice(0,7)!==month){
+data().tasks.splice(i,1);
+month=dt.slice(0,7);
+data().tasks.push(r);
+}
+save();go('calendar');
+}
+function settings(){
+Object.assign(data(),{employee:$('employee').value,capacity:Math.max(1,Math.min(2,+$('capacity').value||2)),days:[...document.querySelectorAll('.weekday:checked')].map(e=>e.value),excluded:$('excluded').value});
+save();go('home');
+}
+function generate(){
+let d=data();
+let chosen=[...document.querySelectorAll('.choose:checked')].map(e=>state.rooms[+e.value]);
+if(!chosen.length)return alert('Select rooms');
+if(d.tasks.length&&!confirm('Replace this month assignments?'))return;
+let [y,m]=month.split('-').map(Number),slots=[];
+for(let i=1;i<=new Date(y,m,0).getDate();i++){
+let dt=month+'-'+pad(i);
+if(d.days.map(String).includes(String(new Date(y,m-1,i).getDay()))&&!String(d.excluded||'').split(/[\s,]+/).includes(dt)){
+for(let j=0;j<Math.min(2,+d.capacity||2);j++){
+slots.push([dt,j?'20:30 to 00:30':'18:00 to 20:30']);
+}
+}
+}
+d.tasks=chosen.map((r,i)=>({...r,d:slots[i]?.[0]||'',time:slots[i]?.[1]||'',done:false}));
+save();
+if(chosen.length>slots.length)alert('Some rooms remain unscheduled.');
+go('calendar');
+}
+function backup(){
+save();
+let a=document.createElement('a');
+a.href=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}));
+a.download='floor-care-backup.json';
+a.click();
+setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+async function restore(e){
+try{
+let s=JSON.parse(await e.files[0].text());
+if(!Array.isArray(s.rooms)||!s.months||!/^\d{4}-\d{2}$/.test(s.month))throw Error();
+if(confirm('Restore backup and replace current data?')){
+state=s;month=s.month;save();go('home');
+}
+}catch(e){alert('Invalid backup');}
+}
+render();
+</script>
+</body>
+</html>
